@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Co-op dashboard | HarvestSplit demo</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div class="banner">Demo in the Interledger test environment. Test money only, no real payments.</div>
+  <header>
+    <h1>HarvestSplit: co-op dashboard</h1>
+    <nav><a href="/">Shop</a><a href="/coop.html">Co-op dashboard</a></nav>
+  </header>
+
+  <main>
+    <div class="card">
+      <h2>Payout approval</h2>
+      <p class="muted" id="grant-text"></p>
+      <button id="connect" class="secondary" hidden>Approve HarvestSplit in the co-op wallet</button>
+    </div>
+
+    <section class="card">
+      <h2>Farmers</h2>
+      <table>
+        <thead><tr><th>Farmer</th><th>Wallet address</th><th>Owed now</th></tr></thead>
+        <tbody id="farmers"></tbody>
+      </table>
+      <button id="pay">Pay all farmers now</button>
+      <div class="error" id="error"></div>
+    </section>
+
+    <section class="card">
+      <h2>Today's orders</h2>
+      <table>
+        <thead><tr><th>Product</th><th>Buyer paid</th><th>Co-op received</th><th>Status</th></tr></thead>
+        <tbody id="orders"></tbody>
+      </table>
+    </section>
+
+    <section class="card">
+      <h2>Payouts sent</h2>
+      <table>
+        <thead><tr><th>Farmer</th><th>Amount received</th><th>Network fee</th><th>Status</th><th>Time</th></tr></thead>
+        <tbody id="payouts"></tbody>
+      </table>
+    </section>
+  </main>
+
+  <script>
+    const $ = (id) => document.getElementById(id)
+    let paying = false
+
+    async function refresh () {
+      const res = await fetch('/api/coop')
+      const data = await res.json()
+
+      $('grant-text').textContent = data.connected
+        ? 'The co-op has approved HarvestSplit to pay farmers, up to a daily cap that resets every 24 hours. The co-op can revoke this at any time from its wallet.'
+        : 'Before HarvestSplit can pay farmers, the co-op approves it once in its own wallet, with a daily spending cap.'
+      $('connect').hidden = data.connected
+      $('pay').disabled = !data.connected || paying
+      $('pay').textContent = paying ? 'Paying farmers...' : 'Pay all farmers now'
+
+      $('farmers').innerHTML = data.farmers.map((f) =>
+        `<tr><td>${f.name}</td><td class="muted">${f.wallet}</td><td>${f.owed}</td></tr>`).join('')
+
+      $('orders').innerHTML = data.orders.length
+        ? data.orders.map((o) => `<tr>
+            <td>${o.product}</td>
+            <td>${o.youPay}</td>
+            <td>${o.received || ''}</td>
+            <td><span class="pill ${o.status}">${o.status}</span></td>
+          </tr>`).join('')
+        : '<tr><td colspan="4" class="muted">No orders yet. Buy a bag from the shop to start.</td></tr>'
+
+      $('payouts').innerHTML = data.payouts.length
+        ? data.payouts.map((p) => `<tr>
+            <td>${p.farmer}</td>
+            <td>${p.amount || ''}</td>
+            <td>${p.fee || ''}</td>
+            <td><span class="pill ${p.status}">${p.status}</span>${p.error ? `<div class="error">${p.error}</div>` : ''}</td>
+            <td class="muted">${new Date(p.at).toLocaleTimeString()}</td>
+          </tr>`).join('')
+        : '<tr><td colspan="5" class="muted">No payouts yet.</td></tr>'
+    }
+
+    $('connect').onclick = () => { window.location.href = '/coop/connect' }
+
+    $('pay').onclick = async () => {
+      if (paying) return
+      paying = true
+      $('error').textContent = ''
+      $('pay').disabled = true
+      $('pay').textContent = 'Paying farmers...'
+      try {
+        const res = await fetch('/api/payout', { method: 'POST' })
+        const data = await res.json()
+        if (!res.ok) throw new Error(data.error)
+        if (!data.results.length) $('error').textContent = 'No farmer is owed anything yet.'
+      } catch (err) {
+        $('error').textContent = err.message
+      } finally {
+        paying = false
+        await refresh()
+      }
+    }
+
+    refresh()
+    setInterval(refresh, 5000)
+  </script>
+</body>
+</html>

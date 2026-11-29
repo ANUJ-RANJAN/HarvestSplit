@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Araku Co-op Coffee | HarvestSplit demo</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div class="banner">Demo in the Interledger test environment. Test money only, no real payments.</div>
+  <header>
+    <h1>Araku Valley Co-op Coffee</h1>
+    <nav><a href="/">Shop</a><a href="/coop.html">Co-op dashboard</a></nav>
+  </header>
+
+  <main>
+    <p class="muted">Grown by adivasi farmers in Araku Valley. Every bag is tagged with the farmers who grew it, and each of them is paid their share the same day.</p>
+
+    <div class="grid" id="products"></div>
+
+    <section class="card" id="checkout" hidden>
+      <h2>Checkout</h2>
+      <p class="muted" id="checkout-product"></p>
+
+      <label for="wallet">Your wallet address</label>
+      <input id="wallet" placeholder="$ilp.interledger-test.dev/your-name" autocomplete="off">
+      <button id="get-quote">See the exact price</button>
+
+      <div class="quote" id="quote" hidden>
+        <div class="row"><span>You pay</span><strong id="you-pay"></strong></div>
+        <div class="row"><span>The co-op receives exactly</span><strong id="coop-receives"></strong></div>
+        <div class="muted" id="quote-expiry"></div>
+        <button id="approve">Approve in my wallet</button>
+      </div>
+
+      <div class="error" id="error"></div>
+    </section>
+  </main>
+
+  <script>
+    let selectedProduct = null
+    let currentOrderId = null
+    const $ = (id) => document.getElementById(id)
+
+    function showError (message) { $('error').textContent = message || '' }
+
+    async function loadProducts () {
+      const res = await fetch('/api/products')
+      const products = await res.json()
+      if (!res.ok) return showError(products.error)
+      $('products').innerHTML = ''
+      for (const p of products) {
+        const card = document.createElement('div')
+        card.className = 'card'
+        const lots = p.lots.map((l) => `${l.farmer} (${Math.round(l.share * 100)}%)`).join(', ')
+        card.innerHTML = `
+          <h2>${p.name}</h2>
+          <div class="price">${p.price}</div>
+          <div class="muted">Grown by ${lots}</div>
+          <button>Buy this bag</button>`
+        card.querySelector('button').onclick = () => selectProduct(p)
+        $('products').appendChild(card)
+      }
+    }
+
+    function selectProduct (p) {
+      selectedProduct = p
+      currentOrderId = null
+      $('checkout').hidden = false
+      $('checkout-product').textContent = p.name
+      $('quote').hidden = true
+      showError('')
+      $('checkout').scrollIntoView({ behavior: 'smooth' })
+    }
+
+    $('get-quote').onclick = async () => {
+      showError('')
+      $('get-quote').disabled = true
+      try {
+        const res = await fetch('/api/quote', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ productId: selectedProduct.id, buyerWallet: $('wallet').value })
+        })
+        const data = await res.json()
+        if (!res.ok) throw new Error(data.error)
+        currentOrderId = data.orderId
+        $('you-pay').textContent = data.youPay
+        $('coop-receives').textContent = data.coopReceives
+        $('quote-expiry').textContent = data.expiresAt
+          ? `This price is held until ${new Date(data.expiresAt).toLocaleTimeString()}.`
+          : ''
+        $('quote').hidden = false
+      } catch (err) {
+        showError(err.message)
+      } finally {
+        $('get-quote').disabled = false
+      }
+    }
+
+    $('approve').onclick = async () => {
+      showError('')
+      $('approve').disabled = true
+      try {
+        const res = await fetch('/api/approve', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ orderId: currentOrderId })
+        })
+        const data = await res.json()
+        if (!res.ok) throw new Error(data.error)
+        window.location.href = data.redirect
+      } catch (err) {
+        showError(err.message)
+        $('approve').disabled = false
+      }
+    }
+
+    loadProducts()
+  </script>
+</body>
+</html>

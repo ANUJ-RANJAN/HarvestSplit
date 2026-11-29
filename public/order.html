@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Your order | HarvestSplit demo</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div class="banner">Demo in the Interledger test environment. Test money only, no real payments.</div>
+  <header>
+    <h1>Araku Valley Co-op Coffee</h1>
+    <nav><a href="/">Shop</a><a href="/coop.html">Co-op dashboard</a></nav>
+  </header>
+
+  <main>
+    <div class="card">
+      <h2 id="title">Your order</h2>
+      <p class="muted" id="product"></p>
+
+      <ul class="steps">
+        <li id="s-quoted">Price quoted</li>
+        <li id="s-approved">Approved in your wallet</li>
+        <li id="s-sent">Payment sent over Interledger</li>
+        <li id="s-paid">Co-op received the full amount</li>
+      </ul>
+
+      <div class="quote" id="amounts" hidden>
+        <div class="row"><span>You paid</span><strong id="you-pay"></strong></div>
+        <div class="row"><span>The co-op received</span><strong id="received"></strong></div>
+      </div>
+
+      <section id="split-section" hidden>
+        <h3>Your bag supports these farmers</h3>
+        <p class="muted">Their shares are paid into their own wallets in today's payout.</p>
+        <table>
+          <thead><tr><th>Farmer</th><th>Share of this order</th></tr></thead>
+          <tbody id="split"></tbody>
+        </table>
+      </section>
+
+      <div class="error" id="error"></div>
+    </div>
+  </main>
+
+  <script>
+    const $ = (id) => document.getElementById(id)
+    const orderId = new URLSearchParams(location.search).get('id')
+
+    function mark (status) {
+      const reached = {
+        quoted: 1, 'awaiting-approval': 1, sending: 3, 'not-yet-confirmed': 3, paid: 4
+      }[status] || 0
+      ;['s-quoted', 's-approved', 's-sent', 's-paid'].forEach((id, i) => {
+        $(id).classList.toggle('done', i < reached)
+      })
+    }
+
+    async function refresh () {
+      const res = await fetch(`/api/orders/${orderId}`)
+      const data = await res.json()
+      if (!res.ok) { $('error').textContent = data.error; return }
+
+      $('product').textContent = data.product
+      mark(data.status)
+      $('you-pay').textContent = data.youPay
+      $('received').textContent = data.received || 'waiting...'
+      $('amounts').hidden = false
+
+      if (data.status === 'declined') {
+        $('title').textContent = 'Payment declined'
+        $('error').textContent = 'You declined the payment in your wallet. Nothing was charged.'
+        return
+      }
+      if (data.status === 'error') {
+        $('title').textContent = 'Something went wrong'
+        $('error').textContent = data.error
+        return
+      }
+      if (data.status === 'paid') {
+        $('title').textContent = 'Thank you, your order is paid'
+        $('split-section').hidden = false
+        $('split').innerHTML = data.split.map((s) => `<tr><td>${s.farmer}</td><td>${s.amount}</td></tr>`).join('')
+        return
+      }
+      if (data.status === 'not-yet-confirmed') {
+        $('error').textContent = 'The payment was sent but has not been confirmed yet. Refresh in a moment.'
+        return
+      }
+      setTimeout(refresh, 1500)
+    }
+
+    refresh()
+  </script>
+</body>
+</html>
